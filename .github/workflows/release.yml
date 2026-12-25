@@ -15,12 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-15-intel
-            target: x86_64-apple-darwin
-            label: macOS-x64
           - platform: macos-latest
             target: aarch64-apple-darwin
             label: macOS-arm64
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            label: macOS-x64
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
             label: Windows-x64
@@ -48,7 +48,7 @@ jobs:
       - name: Install Tauri CLI
         uses: taiki-e/install-action@v2
         with:
-          tool: tauri-cli@2
+          tool: tauri-cli
 
       - name: Build Tauri bundles
         working-directory: src-tauri
@@ -72,4 +72,3 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist-artifacts/*
-          generate_release_notes: true
