@@ -1,0 +1,10 @@
+target/
+src-tauri/target/
+src-tauri/gen/
+dist/
+dist-artifacts/
+.DS_Store
+*.dmg
+*.exe
+*.msi
+*.app

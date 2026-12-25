@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenCanopy Theme Studio</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header / EFI Target Bar -->
+    <header class="topbar">
+      <div class="topbar-row efi-bar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span class="brand-title" data-i18n="appTitle">OpenCore 主题工坊</span>
+          <span id="platformBadge" class="pill pill-muted">v1.0.0</span>
+        </div>
+
+        <div class="efi-controls">
+          <label class="efi-label" data-i18n="targetEfi">目标 EFI</label>
+          <select id="efiSelect" class="select-input"></select>
+          <button id="btnMountToggle" class="btn btn-secondary" data-i18n="mountEfi">挂载</button>
+          <button id="btnPickEfiFolder" class="btn btn-secondary" data-i18n="pickEfiFolder">选择目录…</button>
+          <button id="btnRefresh" class="btn btn-icon" title="刷新 / Refresh">↻</button>
+        </div>
+      </div>
+
+      <div class="topbar-row action-bar">
+        <div class="segmented" id="categoryFilter">
+          <button class="seg-btn active" data-cat="all" data-i18n="filterAll">全部主题</button>
+          <button class="seg-btn" data-cat="builtin" data-i18n="filterBuiltin">内置主题</button>
+          <button class="seg-btn" data-cat="custom" data-i18n="filterCustom">自定义主题</button>
+        </div>
+        <span id="themeCount" class="muted-count"></span>
+
+        <div class="spacer"></div>
+
+        <button id="btnWallpaperMaker" class="btn btn-accent-soft" data-i18n="btnWallpaperMaker">✨ 图片制作壁纸主题</button>
+        <button id="btnImportFolder" class="btn btn-secondary" data-i18n="btnImportFolder">+ 导入主题目录</button>
+        <button id="btnBackups" class="btn btn-secondary" data-i18n="btnBackups">🕒 备份还原</button>
+        <button id="btnGuide" class="btn btn-icon" title="使用教程 / Guide">?</button>
+        <button id="btnLang" class="btn btn-ghost">EN</button>
+      </div>
+    </header>
+
+    <!-- Main Master-Detail Split -->
+    <main class="workspace">
+      <aside class="sidebar">
+        <div id="themeList" class="theme-list"></div>
+      </aside>
+
+      <section class="detail-pane" id="detailPane">
+        <div class="empty-state" data-i18n="selectThemeHint">请从左侧选择一套主题以预览详情</div>
+      </section>
+    </main>
+
+    <!-- Toast Banner -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <!-- Modal 1: Wallpaper -> OpenCanopy Theme Maker -->
+  <div id="modalWallpaper" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 data-i18n="wpTitle">✨ 图片一键制作 OpenCore 壁纸主题</h2>
+        <button class="btn-close" data-close="modalWallpaper">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="wp-grid">
+          <div class="wp-preview-col">
+            <div id="wpDropZone" class="drop-zone">
+              <div id="wpPreviewWrap" class="wp-preview-wrap hidden">
+                <img id="wpPreviewImg" alt="Wallpaper Preview" />
+              </div>
+              <div id="wpDropPrompt" class="drop-prompt">
+                <div class="drop-icon">🖼️</div>
+                <div class="drop-title" data-i18n="wpDropTitle">点击选择一张 PNG / JPG / WebP 壁纸</div>
+                <div class="drop-sub" data-i18n="wpDropSub">自动生成 1x + 2x HiDPI Background.icns 并检测浅/深色文字对比</div>
+              </div>
+            </div>
+            <div id="wpImageMeta" class="wp-meta hidden"></div>
+            <button id="btnPickWallpaper" class="btn btn-secondary full-width" data-i18n="wpChooseImg">选择壁纸图片…</button>
+          </div>
+
+          <div class="wp-form-col">
+            <div class="form-group">
+              <label data-i18n="themeName">主题名称（仅英文/数字/_/-）</label>
+              <input id="wpName" type="text" class="text-input" placeholder="MyAnimeTheme" />
+            </div>
+
+            <div class="form-group">
+              <label data-i18n="wpResolution">目标分辨率（生成 ic07 1x + ic13 2x）</label>
+              <select id="wpResolution" class="select-input full-width">
+                <option value="2560x1600">2560 × 1600 (16:10 HiDPI · ThinkBook / MacBook)</option>
+                <option value="2560x1440">2560 × 1440 (16:9 2K HiDPI)</option>
+                <option value="1920x1080">1920 × 1080 (16:9 Full HD)</option>
+                <option value="3840x2160">3840 × 2160 (16:9 4K HiDPI)</option>
+                <option value="0x0">保持原图分辨率 / Keep Original</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label data-i18n="wpCropMode">画面裁剪模式</label>
+              <select id="wpCropMode" class="select-input full-width">
+                <option value="cover" data-i18n="cropCover">无拉伸居中裁切铺满（推荐 Cover）</option>
+                <option value="contain" data-i18n="cropContain">完整显示并按边缘色补边（Contain）</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label data-i18n="wpIconPack">配套图标样式</label>
+              <select id="wpIconPack" class="select-input full-width">
+                <option value="sherry" data-i18n="iconPackSherry">搭配二次元清透图标集（橘雪莉 28 枚图标 · GPL-3.0）</option>
+                <option value="none" data-i18n="iconPackNone">仅生成 Background.icns（其余图标留空/沿用默认）</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label data-i18n="bgModeLabel">背景色与启动项文字反色</label>
+              <select id="wpBgMode" class="select-input full-width">
+                <option value="auto" data-i18n="bgAuto">自动（按壁纸亮度智能判断）</option>
+                <option value="light" data-i18n="bgLight">强制浅色背景（深色标签文字）</option>
+                <option value="dark" data-i18n="bgDark">强制深色背景（白色标签文字）</option>
+              </select>
+            </div>
+
+            <div id="wpError" class="inline-error hidden"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modalWallpaper" data-i18n="cancel">取消</button>
+        <button id="btnCreateWallpaper" class="btn btn-primary" disabled data-i18n="wpCreateBtn">生成并加入主题库</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Import Existing OpenCanopy Theme Folder (+ 3-step Tutorial) -->
+  <div id="modalImport" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="impTitle">+ 导入现有 OpenCanopy 主题目录</h2>
+        <button class="btn-close" data-close="modalImport">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tutorial-box">
+          <div class="tutorial-heading" data-i18n="impHowTo">如何获取或准备 OpenCanopy 主题文件夹</div>
+          <div class="step-item">
+            <span class="step-num">1</span>
+            <div>
+              <strong data-i18n="impStep1T">支持的主题目录结构</strong>
+              <p data-i18n="impStep1D">准备包含 .icns 图标的文件夹（如 Background.icns、Selected.icns、Apple.icns、Windows.icns、HardDrive.icns、Cursor.icns 等）。导入时自动忽略并拒绝所有 .efi / .kext / .aml 文件。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">2</span>
+            <div>
+              <strong data-i18n="impStep2T">获取现成主题</strong>
+              <p data-i18n="impStep2D">可直接从 GitHub 下载任意 OpenCanopy 主题包（如 Acidanthera/OcBinaryData、chris1111/My-Simple-OC-Theme 等），解压后选中包含 .icns 的目录。</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">3</span>
+            <div>
+              <strong data-i18n="impStep3T">自动匹配浅/深色文字反色</strong>
+              <p data-i18n="impStep3D">导入后会自动采样 Background.icns 亮度并计算 DefaultBackgroundColor（浅色壁纸自动配深色标签文字），也可手动覆盖。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="import-pick-row">
+          <button id="btnPickImportDir" class="btn btn-secondary" data-i18n="impChooseDir">选择主题文件夹…</button>
+          <span id="impDirPath" class="muted-ellipsis"></span>
+        </div>
+
+        <div id="impInspectBox" class="inspect-card hidden">
+          <div class="inspect-thumb-wrap"><img id="impPreviewImg" alt="Preview" /></div>
+          <div class="inspect-fields">
+            <div class="form-group">
+              <label data-i18n="themeName">主题名称</label>
+              <input id="impName" type="text" class="text-input" />
+            </div>
+            <div class="form-group">
+              <label data-i18n="bgModeLabel">背景色与文字反色</label>
+              <select id="impBgMode" class="select-input full-width">
+                <option value="auto" data-i18n="bgAuto">自动（按壁纸亮度智能判断）</option>
+                <option value="light" data-i18n="bgLight">浅色背景（深色标签文字）</option>
+                <option value="dark" data-i18n="bgDark">深色背景（白色标签文字）</option>
+              </select>
+            </div>
+            <div id="impStats" class="inspect-stats"></div>
+          </div>
+        </div>
+        <div id="impError" class="inline-error hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modalImport" data-i18n="cancel">取消</button>
+        <button id="btnConfirmImport" class="btn btn-primary" disabled data-i18n="impAddBtn">添加到主题库</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Backups & One-Click Restore -->
+  <div id="modalBackups" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="bakTitle">🕒 config.plist 备份与一键还原</h2>
+        <button class="btn-close" data-close="modalBackups">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="bakDirHint" class="muted-note"></p>
+        <div id="backupList" class="backup-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modalBackups" data-i18n="close">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Cross-Platform Guide -->
+  <div id="modalGuide" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="guideTitle">OpenCore 开机主题使用教程</h2>
+        <button class="btn-close" data-close="modalGuide">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-list">
+          <div class="guide-row">
+            <span class="guide-ico">🛡️</span>
+            <div>
+              <strong data-i18n="g1T">100% 安全无损 · 不限任何黑苹果机型</strong>
+              <p data-i18n="g1D">支持所有运行 OpenCore（OpenCanopy）的台式机与笔记本（macOS / Windows 双平台原生运行）。每次切换前都会自动备份 config.plist 并校验合法性，绝不修改任何 .efi 文件、SMBIOS 三码或 ACPI/Kext，不影响 UEFI Secure Boot。</p>
+            </div>
+          </div>
+          <div class="guide-row">
+            <span class="guide-ico">💾</span>
+            <div>
+              <strong data-i18n="g2T">多 EFI 分区与 U 盘支持（macOS & Windows）</strong>
+              <p data-i18n="g2D">自动探测本机硬盘与外接 U 盘的所有 GPT EFI 分区（ESP）。也可点击顶部「选择目录…」直接编辑电脑里的离线 EFI 文件夹；macOS 使用系统管理员授权，Windows 使用标准 UAC 提权挂载 ESP。</p>
+            </div>
+          </div>
+          <div class="guide-row">
+            <span class="guide-ico">🎨</span>
+            <div>
+              <strong data-i18n="g3T">自动配置浅/深色启动项标签文字</strong>
+              <p data-i18n="g3D">本工具在切换主题时同步写入 Misc → Boot → PickerMode/PickerVariant/PickerAttributes 以及 NVRAM → Add/Delete → DefaultBackgroundColor，浅色壁纸自动触发 OpenCanopy 深色标签文字并消除黑屏闪烁。</p>
+            </div>
+          </div>
+          <div class="guide-row">
+            <span class="guide-ico">📜</span>
+            <div>
+              <strong data-i18n="g4T">开源许可声明</strong>
+              <p data-i18n="g4D">OpenCanopy Theme Studio 应用源码采用 MIT 协议；内置「橘雪莉（Tachibana Sherry）」主题作为独立资源包遵循 GNU GPL-3.0 协议（上游原作者 ylhcq，角色版权 © Acacia《魔法少女的魔女审判》）。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close="modalGuide" data-i18n="gotIt">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
