@@ -10,6 +10,29 @@ A **universal, cross-platform (macOS & Windows)** **OpenCore (OpenCanopy) boot t
 
 ---
 
+## Screenshots
+
+### Theme Gallery & Multi-EFI Target Switcher
+<p align="center">
+  <img src="docs/screenshots/main-gallery.jpg" width="840" alt="OpenCanopy Theme Studio Main Gallery" />
+</p>
+
+### Wallpaper → Theme Studio & Custom Folder Import Guide
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/wallpaper-maker.jpg" alt="Wallpaper to OpenCore Theme Studio" /><br/>
+      <sub><b>✨ Build 1x + 2x HiDPI Background.icns From Any Image</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/import-guide.jpg" alt="Import OpenCanopy Theme Folder Wizard" /><br/>
+      <sub><b>+ Import Existing OpenCanopy Theme Folder (3-Step Guide)</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Features
 
 - **Cross-Platform Multi-EFI Support (macOS & Windows)**:

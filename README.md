@@ -10,6 +10,29 @@
 
 ---
 
+## 界面预览
+
+### 主界面画廊（多 EFI 分区切换 + 16:10 实时预览）
+<p align="center">
+  <img src="docs/screenshots/main-gallery.jpg" width="840" alt="OpenCanopy Theme Studio 主界面" />
+</p>
+
+### 图片一键制作壁纸主题 & 导入现有主题向导
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/wallpaper-maker.jpg" alt="图片一键制作 OpenCore 壁纸主题" /><br/>
+      <sub><b>✨ 图片一键生成 1x + 2x HiDPI 壁纸主题</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/import-guide.jpg" alt="导入现有 OpenCanopy 主题目录与 3 步教程" /><br/>
+      <sub><b>+ 导入现有 OpenCanopy 主题目录（内置 3 步教程）</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心功能
 
 - **跨平台多 EFI 分区支持（macOS & Windows）**：
