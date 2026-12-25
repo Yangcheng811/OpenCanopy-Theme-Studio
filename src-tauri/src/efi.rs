@@ -153,6 +153,14 @@ pub fn install_theme_directly(
             )));
         }
     }
+    #[cfg(target_os = "windows")]
+    if let Ok(meta) = fs::metadata(&cfg_path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(&cfg_path, perms);
+        }
+    }
     fs::rename(&tmp, &cfg_path)?;
 
     Ok(InstallResult {
@@ -182,6 +190,14 @@ pub fn restore_backup_directly(
 
     let tmp = oc_dir.join("config.plist.octs-restore");
     fs::write(&tmp, &restore_bytes)?;
+    #[cfg(target_os = "windows")]
+    if let Ok(meta) = fs::metadata(&cfg_path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(&cfg_path, perms);
+        }
+    }
     fs::rename(&tmp, &cfg_path)?;
     Ok(safety)
 }
@@ -496,11 +512,46 @@ pub mod platform {
 
     fn run_ps_elevated(ps_script_path: &Path) -> Result<(), EfiError> {
         let cmd = format!(
-            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'",
+            "$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'; $p.WaitForExit(); if ($p.ExitCode -ne 0) {{ exit $p.ExitCode }}",
             ps_script_path.to_string_lossy().replace('\'', "''")
         );
         let _ = run_ps(&cmd)?;
         Ok(())
+    }
+
+    fn read_efi_config_elevated(efi_root: &Path) -> Result<(PathBuf, Vec<u8>), EfiError> {
+        let stage = std::env::temp_dir().join(format!(
+            "octs-read-{}",
+            chrono::Local::now().timestamp_millis()
+        ));
+        fs::create_dir_all(&stage)?;
+        let out_cfg = stage.join("config.plist");
+        let out_dir_txt = stage.join("oc_dir.txt");
+        let root_esc = efi_root.to_string_lossy().replace('\'', "''");
+        let out_cfg_esc = out_cfg.to_string_lossy().replace('\'', "''");
+        let out_dir_esc = out_dir_txt.to_string_lossy().replace('\'', "''");
+        let ps = format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $root = '{}'\n\
+             $candidates = @((Join-Path $root 'EFI\\OC'), (Join-Path $root 'OC'), $root)\n\
+             $found = $null\n\
+             foreach ($c in $candidates) {{ if (Test-Path -LiteralPath (Join-Path $c 'config.plist') -PathType Leaf) {{ $found = $c; break }} }}\n\
+             if (-not $found) {{ throw 'EFI\\OC\\config.plist not found.' }}\n\
+             Set-Content -LiteralPath '{}' -Value $found -NoNewline -Encoding UTF8\n\
+             Copy-Item -Force -LiteralPath (Join-Path $found 'config.plist') -Destination '{}'\n",
+            root_esc, out_dir_esc, out_cfg_esc
+        );
+        let ps_file = stage.join("read.ps1");
+        fs::write(&ps_file, ps)?;
+        if let Err(e) = run_ps_elevated(&ps_file) {
+            let _ = fs::remove_dir_all(&stage);
+            return Err(e);
+        }
+        let oc_dir_str = fs::read_to_string(&out_dir_txt)
+            .map(|s| s.trim_start_matches('\u{feff}').trim().to_string())?;
+        let bytes = fs::read(&out_cfg)?;
+        let _ = fs::remove_dir_all(&stage);
+        Ok((PathBuf::from(oc_dir_str), bytes))
     }
 
     fn format_bytes(bytes: u64) -> String {
@@ -615,14 +666,17 @@ if ($res) { @($res) | ConvertTo-Json -Compress } else { '[]' }
             }
         }
         let letter = find_free_drive_letter();
-        let script_path = std::env::temp_dir().join("octs-mount-efi.ps1");
         let ps = format!(
             "Add-PartitionAccessPath -DiskNumber {} -PartitionNumber {} -AccessPath '{}:' -ErrorAction Stop\n",
             disk, part, letter
         );
-        fs::write(&script_path, ps)?;
-        run_ps_elevated(&script_path)?;
-        let _ = fs::remove_file(&script_path);
+        if run_ps(&ps).is_err() {
+            let script_path = std::env::temp_dir().join("octs-mount-efi.ps1");
+            fs::write(&script_path, &ps)?;
+            let res = run_ps_elevated(&script_path);
+            let _ = fs::remove_file(&script_path);
+            res?;
+        }
         let mp = format!("{}:\\", letter);
         if Path::new(&mp).exists() {
             Ok(mp)
@@ -642,14 +696,17 @@ if ($res) { @($res) | ConvertTo-Json -Compress } else { '[]' }
         };
         let Some(mp) = t.mount_point else { return Ok(()); };
         let letter = mp.chars().next().unwrap_or('S');
-        let script_path = std::env::temp_dir().join("octs-unmount-efi.ps1");
         let ps = format!(
-            "Remove-PartitionAccessPath -DiskNumber {} -PartitionNumber {} -AccessPath '{}:' -ErrorAction SilentlyContinue\n",
+            "Remove-PartitionAccessPath -DiskNumber {} -PartitionNumber {} -AccessPath '{}:' -ErrorAction Stop\n",
             disk, part, letter
         );
-        fs::write(&script_path, ps)?;
-        run_ps_elevated(&script_path)?;
-        let _ = fs::remove_file(&script_path);
+        if run_ps(&ps).is_err() {
+            let script_path = std::env::temp_dir().join("octs-unmount-efi.ps1");
+            fs::write(&script_path, &ps)?;
+            let res = run_ps_elevated(&script_path);
+            let _ = fs::remove_file(&script_path);
+            res?;
+        }
         Ok(())
     }
 
@@ -679,11 +736,14 @@ if ($res) { @($res) | ConvertTo-Json -Compress } else { '[]' }
         ) {
             Ok(res) => Ok(res),
             Err(EfiError::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                // Stage files in user temp dir and apply with single UAC prompt
-                let oc_dir = resolve_oc_dir(&root)
-                    .ok_or_else(|| EfiError::InvalidEfi("EFI\\OC\\config.plist not found.".into()))?;
+                // Stage files in user temp dir and apply with UAC elevation
+                let (oc_dir, old_bytes) = match resolve_oc_dir(&root)
+                    .and_then(|d| fs::read(d.join("config.plist")).ok().map(|b| (d, b)))
+                {
+                    Some(pair) => pair,
+                    None => read_efi_config_elevated(&root)?,
+                };
                 let cfg_path = oc_dir.join("config.plist");
-                let old_bytes = fs::read(&cfg_path)?;
                 let backup = plist_ops::create_backup(&old_bytes, &target.device)?;
                 let new_bytes = plist_ops::patch_config_plist_bytes(
                     &old_bytes,
@@ -752,10 +812,13 @@ if ($res) { @($res) | ConvertTo-Json -Compress } else { '[]' }
         match restore_backup_directly(&root, &target.device, backup_plist_path) {
             Ok(b) => Ok(b),
             Err(EfiError::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                let oc_dir = resolve_oc_dir(&root)
-                    .ok_or_else(|| EfiError::InvalidEfi("EFI\\OC\\config.plist not found.".into()))?;
+                let (oc_dir, current_bytes) = match resolve_oc_dir(&root)
+                    .and_then(|d| fs::read(d.join("config.plist")).ok().map(|b| (d, b)))
+                {
+                    Some(pair) => pair,
+                    None => read_efi_config_elevated(&root)?,
+                };
                 let cfg_path = oc_dir.join("config.plist");
-                let current_bytes = fs::read(&cfg_path)?;
                 let safety = plist_ops::create_backup(&current_bytes, &format!("{}-pre-restore", target.device))?;
                 let ps_file = std::env::temp_dir().join("octs-restore.ps1");
                 let ps = format!(
