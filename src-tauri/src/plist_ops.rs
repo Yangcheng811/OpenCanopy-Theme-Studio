@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const APPLE_VENDOR_NVRAM_GUID: &str = "4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14";
+pub const OC_VENDOR_NVRAM_GUID: &str = "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102";
 pub const OC_ATTR_USE_FLAVOUR_ICON: i64 = 0x80; // 128
 pub const OC_DEFAULT_PICKER_ATTRIBUTES: i64 = 17; // 0x11
 
@@ -68,27 +69,37 @@ pub fn read_config_theme_state(bytes: &[u8]) -> Result<ConfigThemeState, PlistOp
         .and_then(|v| v.as_signed_integer())
         .unwrap_or(OC_DEFAULT_PICKER_ATTRIBUTES);
 
-    let bg_data = root
+    let nv_add = root
         .get("NVRAM")
         .and_then(|v| v.as_dictionary())
         .and_then(|n| n.get("Add"))
+        .and_then(|v| v.as_dictionary());
+
+    // OpenCore prioritizes 4D1FDA02-...:background-color and falls back to
+    // 4D1EDE05-...:DefaultBackgroundColor only when the former is absent.
+    let oc_bg_data = nv_add
+        .and_then(|a| a.get(OC_VENDOR_NVRAM_GUID))
         .and_then(|v| v.as_dictionary())
+        .and_then(|g| g.get("background-color"))
+        .and_then(|v| v.as_data())
+        .filter(|d| d.len() >= 3);
+
+    let apple_bg_data = nv_add
         .and_then(|a| a.get(APPLE_VENDOR_NVRAM_GUID))
         .and_then(|v| v.as_dictionary())
         .and_then(|g| g.get("DefaultBackgroundColor"))
-        .and_then(|v| v.as_data());
+        .and_then(|v| v.as_data())
+        .filter(|d| d.len() >= 3);
+
+    let bg_data = oc_bg_data.or(apple_bg_data);
 
     let (default_bg_hex, is_light_bg) = if let Some(d) = bg_data {
-        if d.len() >= 3 {
-            // BGR0 format
-            let b = d[0];
-            let g = d[1];
-            let r = d[2];
-            let luma = (0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64) / 255.0;
-            (Some(format!("#{:02X}{:02X}{:02X}", r, g, b)), luma >= 0.50)
-        } else {
-            (None, false)
-        }
+        // BGR0 format
+        let b = d[0];
+        let g = d[1];
+        let r = d[2];
+        let luma = (0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64) / 255.0;
+        (Some(format!("#{:02X}{:02X}{:02X}", r, g, b)), luma >= 0.50)
     } else {
         (None, false)
     };
@@ -130,32 +141,39 @@ pub fn patch_config_plist_bytes(
     };
     boot.insert("PickerAttributes".into(), Value::Integer(new_attrs.into()));
 
-    // 2. NVRAM -> Add -> 4D1EDE05-... -> DefaultBackgroundColor
+    // 2. NVRAM -> Add: sync both 4D1EDE05:DefaultBackgroundColor and 4D1FDA02:background-color
+    // OpenCore 1.0.x prefers 4D1FDA02:background-color over 4D1EDE05:DefaultBackgroundColor,
+    // so writing both prevents a stale 00000000 background-color from forcing white labels.
     let nvram = ensure_dict(root, "NVRAM");
     let nv_add = ensure_dict(nvram, "Add");
-    let vendor_add = ensure_dict(nv_add, APPLE_VENDOR_NVRAM_GUID);
-    vendor_add.insert("DefaultBackgroundColor".into(), Value::Data(bg_bgr0.to_vec()));
+    let apple_add = ensure_dict(nv_add, APPLE_VENDOR_NVRAM_GUID);
+    apple_add.insert("DefaultBackgroundColor".into(), Value::Data(bg_bgr0.to_vec()));
+    let oc_add = ensure_dict(nv_add, OC_VENDOR_NVRAM_GUID);
+    oc_add.insert("background-color".into(), Value::Data(bg_bgr0.to_vec()));
 
-    // 3. NVRAM -> Delete -> 4D1EDE05-... includes "DefaultBackgroundColor"
+    // 3. NVRAM -> Delete: ensure both keys are cleared on reboot so updated NVRAM values take effect
     let nv_del = ensure_dict(nvram, "Delete");
-    let mut del_arr = nv_del
-        .get(APPLE_VENDOR_NVRAM_GUID)
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let already = del_arr
-        .iter()
-        .any(|v| v.as_string() == Some("DefaultBackgroundColor"));
-    if !already {
-        del_arr.push(Value::String("DefaultBackgroundColor".into()));
-    }
-    nv_del.insert(APPLE_VENDOR_NVRAM_GUID.to_string(), Value::Array(del_arr));
+    ensure_delete_entry(nv_del, APPLE_VENDOR_NVRAM_GUID, "DefaultBackgroundColor");
+    ensure_delete_entry(nv_del, OC_VENDOR_NVRAM_GUID, "background-color");
 
     let mut out = Vec::new();
     val.to_writer_xml(&mut out)?;
     // Roundtrip sanity verification
     let _ = Value::from_reader(Cursor::new(&out))?;
     Ok(out)
+}
+
+fn ensure_delete_entry(nv_del: &mut Dictionary, guid: &str, key_name: &str) {
+    let mut del_arr = nv_del
+        .get(guid)
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let already = del_arr.iter().any(|v| v.as_string() == Some(key_name));
+    if !already {
+        del_arr.push(Value::String(key_name.to_string()));
+    }
+    nv_del.insert(guid.to_string(), Value::Array(del_arr));
 }
 
 fn ensure_dict<'a>(parent: &'a mut Dictionary, key: &str) -> &'a mut Dictionary {

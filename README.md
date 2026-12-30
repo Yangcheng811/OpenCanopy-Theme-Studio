@@ -46,11 +46,11 @@
 - **导入现有 OpenCanopy 主题目录 + 内置 3 步教程**：
   - 支持直接导入任意社区 OpenCanopy 主题文件夹（如 `OcBinaryData`、`chris1111/My-Simple-OC-Theme` 等），实时解码 `Background.icns` 生成 16:10 缩略图。
 - **自动浅/深色标签文字反色**：
-  - 自动采样壁纸亮度计算 `DefaultBackgroundColor`（BGR0）并同步写入 `NVRAM → Add` 与 `NVRAM → Delete`，让浅色壁纸自动切换深色启动项文字并消除黑屏闪烁，也支持手动强制浅色/深色。
+  - 自动采样壁纸亮度计算背景色（BGR0），并同步写入 `4D1EDE05-...:DefaultBackgroundColor` 与 OpenCore 优先读取的 `4D1FDA02-...:background-color`（同时加入 `NVRAM → Delete`），彻底防止旧 NVRAM 纯黑背景色导致浅色壁纸启动项文字变白看不清，也支持手动强制浅色/深色。
 - **严格安全红线与一键备份还原**：
   - 每次写入前自动备份 `config.plist` 至 `Documents/OpenCanopy Theme Studio Backups/`，应用内支持随时一键还原历史备份；
   - 严格只复制 `.icns` 与 `LICENSE`/`CREDITS.md` 文档，**自动拒绝一切 `.efi` / `.kext` / `.aml` 文件**；
-  - 仅修改 `Misc → Boot` 与 `DefaultBackgroundColor`，**绝不触碰 SMBIOS 三码、ACPI、Kext 与 UEFI Secure Boot 签名**。
+  - 仅修改 `Misc → Boot` 与上述两个背景色 NVRAM 键，**绝不触碰 SMBIOS 三码、ACPI、Kext 与 UEFI Secure Boot 签名**。
 
 ---
 

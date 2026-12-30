@@ -5,10 +5,8 @@ APP_NAME="OpenCanopy Theme Studio"
 APP_DIR="$ROOT/dist/${APP_NAME}.app"
 BIN="$ROOT/src-tauri/target/release/opencanopy-theme-studio"
 
-if [[ ! -x "$BIN" ]]; then
-  echo "Building release binary..."
-  cargo build --release --manifest-path "$ROOT/src-tauri/Cargo.toml"
-fi
+echo "Building release binary..."
+cargo build --release --manifest-path "$ROOT/src-tauri/Cargo.toml"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/resources"
@@ -29,8 +27,8 @@ cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>OpenCanopy Theme Studio</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.0.2</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>

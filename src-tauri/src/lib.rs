@@ -307,11 +307,160 @@ mod tests {
         assert_eq!(state.default_bg_hex.as_deref(), Some("#EEF4FB"));
         assert!(state.is_light_bg);
 
-        // Verify SMBIOS untouched and NVRAM Delete includes DefaultBackgroundColor
+        // Verify SMBIOS untouched and NVRAM Delete includes both DefaultBackgroundColor and background-color
         let xml = String::from_utf8(patched).unwrap();
         assert!(xml.contains("TEST-MLB-UNCHANGED"));
         assert!(xml.contains("TEST-SERIAL-123"));
         assert!(xml.contains("<string>DefaultBackgroundColor</string>"));
+        assert!(xml.contains("<string>background-color</string>"));
+        assert!(xml.contains(plist_ops::OC_VENDOR_NVRAM_GUID));
+    }
+
+    #[test]
+    fn test_plist_patch_overrides_oc_vendor_background_color_and_read_precedence() {
+        let config_with_oc_bg = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Misc</key>
+    <dict>
+        <key>Boot</key>
+        <dict>
+            <key>PickerAttributes</key>
+            <integer>17</integer>
+            <key>PickerMode</key>
+            <string>External</string>
+            <key>PickerVariant</key>
+            <string>Custom\TachibanaSherry</string>
+        </dict>
+    </dict>
+    <key>NVRAM</key>
+    <dict>
+        <key>Add</key>
+        <dict>
+            <key>4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14</key>
+            <dict>
+                <key>DefaultBackgroundColor</key>
+                <data>+/TuAA==</data>
+            </dict>
+            <key>4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102</key>
+            <dict>
+                <key>background-color</key>
+                <data>AAAAAA==</data>
+            </dict>
+        </dict>
+        <key>Delete</key>
+        <dict>
+            <key>4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14</key>
+            <array>
+                <string>DefaultBackgroundColor</string>
+            </array>
+            <key>4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102</key>
+            <array>
+                <string>rtc-blacklist</string>
+            </array>
+        </dict>
+    </dict>
+</dict>
+</plist>"#;
+
+        // Before patching, OpenCore reads 4D1FDA02:background-color (00000000) first -> dark background!
+        let before = plist_ops::read_config_theme_state(config_with_oc_bg.as_bytes())
+            .expect("read before failed");
+        assert_eq!(before.default_bg_hex.as_deref(), Some("#000000"));
+        assert!(!before.is_light_bg);
+
+        // After patching with #EEF4FB (BGR0: FB F4 EE 00), both GUIDs must be updated and in Delete.
+        let patched = plist_ops::patch_config_plist_bytes(
+            config_with_oc_bg.as_bytes(),
+            r"Custom\TachibanaSherry",
+            true,
+            [0xFB, 0xF4, 0xEE, 0x00],
+        )
+        .expect("patch failed");
+
+        let after = plist_ops::read_config_theme_state(&patched).expect("read after failed");
+        assert_eq!(after.default_bg_hex.as_deref(), Some("#EEF4FB"));
+        assert!(after.is_light_bg);
+
+        let val = plist::Value::from_reader(std::io::Cursor::new(&patched)).unwrap();
+        let root = val.as_dictionary().unwrap();
+        let nvram = root.get("NVRAM").unwrap().as_dictionary().unwrap();
+        let add = nvram.get("Add").unwrap().as_dictionary().unwrap();
+        let del = nvram.get("Delete").unwrap().as_dictionary().unwrap();
+
+        let apple_val = add
+            .get(plist_ops::APPLE_VENDOR_NVRAM_GUID)
+            .unwrap()
+            .as_dictionary()
+            .unwrap()
+            .get("DefaultBackgroundColor")
+            .unwrap()
+            .as_data()
+            .unwrap();
+        let oc_val = add
+            .get(plist_ops::OC_VENDOR_NVRAM_GUID)
+            .unwrap()
+            .as_dictionary()
+            .unwrap()
+            .get("background-color")
+            .unwrap()
+            .as_data()
+            .unwrap();
+        assert_eq!(apple_val, &[0xFB, 0xF4, 0xEE, 0x00]);
+        assert_eq!(oc_val, &[0xFB, 0xF4, 0xEE, 0x00]);
+
+        let apple_del = del
+            .get(plist_ops::APPLE_VENDOR_NVRAM_GUID)
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let oc_del = del
+            .get(plist_ops::OC_VENDOR_NVRAM_GUID)
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert!(apple_del
+            .iter()
+            .any(|v| v.as_string() == Some("DefaultBackgroundColor")));
+        assert!(oc_del
+            .iter()
+            .any(|v| v.as_string() == Some("background-color")));
+        assert!(oc_del
+            .iter()
+            .any(|v| v.as_string() == Some("rtc-blacklist")));
+
+        // Verify idempotency: patching again should not duplicate Delete entries
+        let patched_twice = plist_ops::patch_config_plist_bytes(
+            &patched,
+            r"Custom\TachibanaSherry",
+            true,
+            [0xFB, 0xF4, 0xEE, 0x00],
+        )
+        .expect("second patch failed");
+        let val2 = plist::Value::from_reader(std::io::Cursor::new(&patched_twice)).unwrap();
+        let oc_del2 = val2
+            .as_dictionary()
+            .unwrap()
+            .get("NVRAM")
+            .unwrap()
+            .as_dictionary()
+            .unwrap()
+            .get("Delete")
+            .unwrap()
+            .as_dictionary()
+            .unwrap()
+            .get(plist_ops::OC_VENDOR_NVRAM_GUID)
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            oc_del2
+                .iter()
+                .filter(|v| v.as_string() == Some("background-color"))
+                .count(),
+            1
+        );
     }
 
     #[test]

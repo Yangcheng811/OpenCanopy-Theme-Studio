@@ -46,7 +46,7 @@ A **universal, cross-platform (macOS & Windows)** **OpenCore (OpenCanopy) boot t
 - **Import Any OpenCanopy Theme Folder + Built-in 3-Step Guide**:
   - Import community OpenCanopy theme folders (e.g. `OcBinaryData`, `chris1111/My-Simple-OC-Theme`) with instant `Background.icns` preview decoding.
 - **Automatic Light / Dark Label Contrast**:
-  - Samples wallpaper luminance to configure `NVRAM → Add/Delete → DefaultBackgroundColor` so light themes automatically render dark OpenCanopy labels without black-screen flashes, with manual override anytime.
+  - Samples wallpaper luminance to sync both `4D1EDE05-...:DefaultBackgroundColor` and OpenCore's higher-priority `4D1FDA02-...:background-color` (in `NVRAM → Add` and `Delete`), preventing stale black NVRAM defaults from forcing white labels on light themes, with manual override anytime.
 - **Strict Safety & One-Click Backup Restore**:
   - Every change creates a timestamped `config.plist` backup in `Documents/OpenCanopy Theme Studio Backups/` with in-app one-click restore.
   - Strictly copies only `.icns` and license/credit text files — **automatically rejects `.efi`, `.kext`, and `.aml` binaries**.
